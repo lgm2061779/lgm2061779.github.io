@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>5人制阵型演示：2-1-1 与 1-2-1</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #1a1a1a;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        h3 {
+            margin: 10px 0 5px 0;
+            font-size: 16px;
+            text-align: center;
+            color: #ecf0f1;
+        }
+
+        .subtitle {
+            font-size: 12px;
+            color: #bdc3c7;
+            margin-bottom: 5px;
+        }
+
+        #canvas-container {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            border: 2px solid #fff;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+
+        canvas {
+            display: block;
+            background-color: #27ae60;
+            background-image: 
+                linear-gradient(0deg, transparent 24%, rgba(255, 255, 255, .1) 25%, rgba(255, 255, 255, .1) 26%, transparent 27%, transparent 74%, rgba(255, 255, 255, .1) 75%, rgba(255, 255, 255, .1) 76%, transparent 77%),
+                linear-gradient(90deg, transparent 24%, rgba(255, 255, 255, .1) 25%, rgba(255, 255, 255, .1) 26%, transparent 27%, transparent 74%, rgba(255, 255, 255, .1) 75%, rgba(255, 255, 255, .1) 76%, transparent 77%);
+            background-size: 50px 50px;
+        }
+
+        /* 控制区域样式 */
+        .controls-area {
+            width: 95%;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .control-group {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            background: rgba(255,255,255,0.05);
+            padding: 8px;
+            border-radius: 8px;
+        }
+
+        .group-label {
+            font-size: 11px;
+            color: #bdc3c7;
+            text-align: center;
+            margin-bottom: 2px;
+        }
+
+        button {
+            flex: 1;
+            padding: 10px 0;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            color: white;
+            transition: all 0.2s;
+        }
+
+        /* 阵型切换按钮 */
+        .btn-form { background-color: #57606f; border: 1px solid #747d8c; }
+        .btn-form.active { background-color: #f39c12; color: #fff; border-color: #f1c40f; }
+
+        /* 战术状态按钮 */
+        .btn-state { opacity: 0.6; }
+        .btn-base { background-color: #95a5a6; }
+        .btn-attack { background-color: #e74c3c; }
+        .btn-defend { background-color: #2980b9; }
+        
+        .btn-state.active { opacity: 1; transform: scale(1.02); box-shadow: 0 0 8px rgba(255,255,255,0.3); }
+
+        .description {
+            margin-top: 5px;
+            padding: 10px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 8px;
+            width: 90%;
+            font-size: 12px;
+            line-height: 1.5;
+            min-height: 50px;
+        }
+        
+        .role-tag { font-weight: bold; color: #f1c40f; }
+        .highlight { color: #3498db; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h3>5人制战术演示板</h3>
+    <div class="subtitle">黄色光环 = 强力核心 (根据阵型变换位置)</div>
+
+    <div id="canvas-container">
+        <canvas id="tacticsBoard"></canvas>
+    </div>
+
+    <div class="controls-area">
+        <!-- 阵型选择 -->
+        <div>
+            <div class="group-label">第一步：选择阵型</div>
+            <div class="control-group">
+                <button class="btn-form active" onclick="changeFormation('2-1-1')">2-1-1 (金字塔)</button>
+                <button class="btn-form" onclick="changeFormation('1-2-1')">1-2-1 (菱形)</button>
+            </div>
+        </div>
+
+        <!-- 战术状态 -->
+        <div>
+            <div class="group-label">第二步：查看跑位</div>
+            <div class="control-group">
+                <button class="btn-state btn-defend" onclick="setTactics('defense')">🛡️ 防守</button>
+                <button class="btn-state btn-base active" onclick="setTactics('base')">⚪ 站位</button>
+                <button class="btn-state btn-attack" onclick="setTactics('attack')">⚔️ 进攻</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="description" id="descText">
+        当前阵型：2-1-1<br>
+        这是最推荐的阵型。核心球员居中，进可攻退可守，容错率最高。
+    </div>
+
+    <script>
+        const canvas = document.getElementById('tacticsBoard');
+        const ctx = canvas.getContext('2d');
+        const descText = document.getElementById('descText');
+
+        // 基础配置
+        const fieldRatio = 1.4; 
+        let width, height, scale;
+        
+        // 球员对象 (坐标为百分比, 0,0是左上, 50,100是底线中间)
+        // GK y坐标从 92 改为 97 (更贴近底线)
+        const players = {
+            gk: { id: 'GK', x: 50, y: 97, label: '门将', color: '#8e44ad', targetX: 50, targetY: 97 },
+            p1: { id: 'P1', x: 30, y: 75, label: '左后', color: '#3498db', targetX: 30, targetY: 75 },
+            p2: { id: 'P2', x: 70, y: 75, label: '右后', color: '#3498db', targetX: 70, targetY: 75 },
+            core: { id: 'Core', x: 50, y: 50, label: '核心', color: '#3498db', targetX: 50, targetY: 50, isStar: true },
+            fw: { id: 'FW', x: 50, y: 25, label: '前锋', color: '#3498db', targetX: 50, targetY: 25 }
+        };
+
+        let currentFormation = '2-1-1';
+        let currentTactics = 'base';
+
+        // 战术数据总览
+        const tacticsData = {
+            '2-1-1': {
+                roles: { p1: '后卫', p2: '后卫', core: '中场', fw: '前锋' },
+                base: {
+                    p1: { x: 25, y: 75 },
+                    p2: { x: 75, y: 75 },
+                    core: { x: 50, y: 50 }, // 核心在中路
+                    fw: { x: 50, y: 20 },
+                    desc: "【2-1-1 站位】<br>最稳妥。两后卫保底，<span class='role-tag'>核心</span>在中路串联全队，前锋顶在最前。"
+                },
+                attack: {
+                    p1: { x: 10, y: 60 }, // 拉边
+                    p2: { x: 90, y: 60 }, // 拉边
+                    core: { x: 50, y: 30 }, // 插上
+                    fw: { x: 50, y: 8 },  // 压到底线
+                    desc: "【2-1-1 进攻】<br><span class='role-tag'>核心</span>带球推进，两名后卫向两侧拉开拉扯空间，前锋压制防线。"
+                },
+                defense: {
+                    p1: { x: 35, y: 85 }, // 收缩
+                    p2: { x: 65, y: 85 }, // 收缩
+                    core: { x: 50, y: 70 }, // 回撤保护
+                    fw: { x: 50, y: 45 },
+                    desc: "【2-1-1 防守】<br>两后卫关门。<span class='role-tag'>核心</span>必须迅速回撤到两后卫身前保护中路弧顶位置。"
+                }
+            },
+            '1-2-1': {
+                roles: { p1: '左中', p2: '右中', core: '拖后', fw: '前锋' },
+                base: {
+                    p1: { x: 15, y: 50 }, // 变成边前卫
+                    p2: { x: 85, y: 50 }, // 变成边前卫
+                    core: { x: 50, y: 80 }, // 核心变身为拖后组织者
+                    fw: { x: 50, y: 20 },
+                    desc: "【1-2-1 菱形站位】<br>进攻性更强。<span class='role-tag'>核心</span>退到最后担任组织后卫(Pivot)，原来的后卫推上去做边翼卫。"
+                },
+                attack: {
+                    p1: { x: 10, y: 25 }, // 边路大幅压上
+                    p2: { x: 90, y: 25 }, // 边路大幅压上
+                    core: { x: 50, y: 55 }, // 核心压过半场组织
+                    fw: { x: 50, y: 10 },
+                    desc: "【1-2-1 进攻】<br>两翼齐飞！左右边卫同时压上，<span class='role-tag'>核心</span>在后场调度或远射，形成3打2或4打3。"
+                },
+                defense: {
+                    p1: { x: 20, y: 65 }, // 边路回防
+                    p2: { x: 80, y: 65 }, // 边路回防
+                    core: { x: 50, y: 88 }, // 核心死守中路
+                    fw: { x: 50, y: 50 },
+                    desc: "【1-2-1 防守】<br>最危险的时刻。两边卫必须拼命跑回来，否则<span class='role-tag'>核心</span>一人将面对对方多名进攻球员。"
+                }
+            }
+        };
+
+        function resize() {
+            const maxWidth = Math.min(window.innerWidth * 0.95, 450); 
+            width = maxWidth;
+            height = width * fieldRatio;
+            
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            canvas.style.width = width + 'px';
+            canvas.style.height = height + 'px';
+            ctx.scale(dpr, dpr);
+            
+            scale = width / 100;
+        }
+
+        function drawField() {
+            ctx.fillStyle = '#27ae60';
+            ctx.fillRect(0, 0, width, height);
+
+            // 线框
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(5, 5, width - 10, height - 10); // 边线
+            
+            // 中线
+            ctx.beginPath();
+            ctx.moveTo(5, height / 2);
+            ctx.lineTo(width - 5, height / 2);
+            ctx.stroke();
+
+            // 中圈
+            ctx.beginPath();
+            ctx.arc(width / 2, height / 2, width * 0.15, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // 罚球区/禁区 (5人制通常是半圆)
+            // 对方禁区
+            ctx.beginPath();
+            ctx.arc(width/2, 5, width*0.3, 0, Math.PI, false); // 上半圆
+            ctx.stroke();
+            // 我方禁区
+            ctx.beginPath();
+            ctx.arc(width/2, height-5, width*0.3, Math.PI, 0, false); // 下半圆
+            ctx.stroke();
+
+            // 球门 (更明显一点)
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            ctx.fillRect(width * 0.35, 0, width * 0.3, 4);
+            ctx.fillRect(width * 0.35, height - 4, width * 0.3, 4);
+        }
+
+        function drawPlayer(p) {
+            const x = p.x * scale;
+            const y = p.y * scale;
+
+            // 核心光环
+            if (p.isStar) {
+                ctx.beginPath();
+                ctx.arc(x, y, 14, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(241, 196, 15, 0.3)';
+                ctx.fill();
+                ctx.strokeStyle = '#f1c40f';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            // 身体
+            ctx.beginPath();
+            ctx.arc(x, y, 9, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 名字
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 11px Arial';
+            ctx.textAlign = 'center';
+            ctx.shadowColor="black";
+            ctx.shadowBlur=2;
+            ctx.fillText(p.label, x, y + 24);
+            ctx.shadowBlur=0;
+        }
+
+        function drawLines() {
+            // 绘制阵型连线，帮助理解结构
+            const p1 = players.p1;
+            const p2 = players.p2;
+            const c = players.core;
+            const fw = players.fw;
+            const gk = players.gk;
+
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+
+            if (currentFormation === '2-1-1') {
+                // 2-1-1 连线: 门将连后卫，后卫连中场，中场连前锋
+                ctx.moveTo(gk.x*scale, gk.y*scale); ctx.lineTo(p1.x*scale, p1.y*scale);
+                ctx.moveTo(gk.x*scale, gk.y*scale); ctx.lineTo(p2.x*scale, p2.y*scale);
+                ctx.moveTo(p1.x*scale, p1.y*scale); ctx.lineTo(c.x*scale, c.y*scale);
+                ctx.moveTo(p2.x*scale, p2.y*scale); ctx.lineTo(c.x*scale, c.y*scale);
+                ctx.moveTo(c.x*scale, c.y*scale); ctx.lineTo(fw.x*scale, fw.y*scale);
+            } else {
+                // 1-2-1 连线: 菱形
+                ctx.moveTo(gk.x*scale, gk.y*scale); ctx.lineTo(c.x*scale, c.y*scale); // 门将连拖后
+                ctx.moveTo(c.x*scale, c.y*scale); ctx.lineTo(p1.x*scale, p1.y*scale); // 拖后连左边
+                ctx.moveTo(c.x*scale, c.y*scale); ctx.lineTo(p2.x*scale, p2.y*scale); // 拖后连右边
+                ctx.moveTo(p1.x*scale, p1.y*scale); ctx.lineTo(fw.x*scale, fw.y*scale); // 左边连前锋
+                ctx.moveTo(p2.x*scale, p2.y*scale); ctx.lineTo(fw.x*scale, fw.y*scale); // 右边连前锋
+            }
+            ctx.stroke();
+        }
+
+        function update() {
+            const speed = 0.1;
+            for (let key in players) {
+                const p = players[key];
+                // 简单的缓动跟随
+                if (Math.abs(p.targetX - p.x) > 0.1) p.x += (p.targetX - p.x) * speed;
+                if (Math.abs(p.targetY - p.y) > 0.1) p.y += (p.targetY - p.y) * speed;
+            }
+        }
+
+        function loop() {
+            ctx.clearRect(0, 0, width, height);
+            drawField();
+            drawLines();
+            for (let key in players) drawPlayer(players[key]);
+            update();
+            requestAnimationFrame(loop);
+        }
+
+        // 切换阵型逻辑
+        function changeFormation(fmt) {
+            currentFormation = fmt;
+            
+            // 更新按钮样式
+            document.querySelectorAll('.btn-form').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+
+            // 重置为Base状态
+            setTactics('base');
+            
+            // 更新按钮文字以匹配该阵型
+            document.querySelectorAll('.btn-state').forEach(b => b.classList.remove('active'));
+            document.querySelector('.btn-base').classList.add('active');
+        }
+
+        // 切换战术状态逻辑
+        function setTactics(mode) {
+            currentTactics = mode;
+            const data = tacticsData[currentFormation];
+            const positions = data[mode];
+            
+            // 更新目标坐标
+            players.p1.targetX = positions.p1.x; players.p1.targetY = positions.p1.y;
+            players.p2.targetX = positions.p2.x; players.p2.targetY = positions.p2.y;
+            players.core.targetX = positions.core.x; players.core.targetY = positions.core.y;
+            players.fw.targetX = positions.fw.x; players.fw.targetY = positions.fw.y;
+
+            // 更新角色名称 (不同阵型角色名可能不同)
+            players.p1.label = data.roles.p1;
+            players.p2.label = data.roles.p2;
+            players.core.label = data.roles.core;
+            players.fw.label = data.roles.fw;
+
+            // 更新描述文字
+            descText.innerHTML = positions.desc;
+
+            // 按钮高亮
+            document.querySelectorAll('.btn-state').forEach(b => b.classList.remove('active'));
+            // 找到对应按钮高亮 (通过onclick内容判断太麻烦，这里简单处理)
+            if(mode === 'defense') document.querySelector('.btn-defend').classList.add('active');
+            if(mode === 'base') document.querySelector('.btn-base').classList.add('active');
+            if(mode === 'attack') document.querySelector('.btn-attack').classList.add('active');
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+        loop();
+
+    </script>
+</body>
+</html>
